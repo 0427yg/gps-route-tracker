@@ -1,0 +1,27 @@
+/* ============================================================
+   全体の初期設定 — index.css
+   すべての画面に共通する基本スタイル（リセット）です。
+   ============================================================ */
+
+/* すべての要素の box-sizing を統一（幅にpadding/borderを含める） */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  background: #ffffff;
+  color: #212121;
+  /* スマホで文字を長押ししたときの選択メニューなどを抑え、アプリらしくする */
+  -webkit-tap-highlight-color: transparent;
+}

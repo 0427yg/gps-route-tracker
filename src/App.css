@@ -1,0 +1,158 @@
+/* ============================================================
+   アプリの見た目 — App.css
+   スマホで使いやすいよう「上=地図 / 下=操作パネル」の
+   縦2分割レイアウトにしています。
+   ============================================================ */
+
+/* アプリ全体: 画面の高さいっぱいに広げ、縦に並べる */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh; /* dvh = 端末の実際の表示高さ。スマホのアドレスバー分もうまく扱える */
+  width: 100%;
+}
+
+/* 地図エリア: 残りの空間をすべて使う（flex: 1） */
+.map-area {
+  flex: 1;
+  min-height: 0; /* これが無いと地図がはみ出すことがある */
+}
+
+/* 操作パネル: 下部に固定的に置く */
+.panel {
+  background: #ffffff;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.1);
+  overflow-y: auto; /* 履歴が増えたらここだけスクロール */
+  max-height: 55vh;
+}
+
+/* エラー表示 */
+.error {
+  background: #ffebee;
+  color: #c62828;
+  padding: 8px 12px;
+  border-radius: 8px;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+/* 統計: 4項目を横並び */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #f5f5f5;
+  border-radius: 8px;
+  padding: 8px 4px;
+}
+
+.stat-label {
+  font-size: 11px;
+  color: #757575;
+}
+
+.stat-value {
+  font-size: 15px;
+  font-weight: bold;
+  color: #212121;
+  margin-top: 2px;
+}
+
+/* 操作ボタン群 */
+.controls {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.btn {
+  flex: 1;
+  border: none;
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 16px;
+  font-weight: bold;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.btn-start {
+  background: #2e7d32;
+} /* 緑: 開始/再開 */
+.btn-pause {
+  background: #f9a825;
+} /* 黄: 一時停止 */
+.btn-stop {
+  background: #c62828;
+} /* 赤: 停止 */
+
+.btn:active {
+  opacity: 0.8;
+}
+
+/* 履歴一覧 */
+.history h2 {
+  font-size: 16px;
+  margin: 8px 0;
+  color: #212121;
+}
+
+.history .empty {
+  color: #9e9e9e;
+  font-size: 14px;
+}
+
+.history ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.history li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid #eeeeee;
+}
+
+.history-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.history-name {
+  font-size: 14px;
+  color: #212121;
+}
+
+.history-dist {
+  font-size: 12px;
+  color: #757575;
+}
+
+.history-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.link {
+  background: none;
+  border: none;
+  color: #1565c0;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.link.danger {
+  color: #c62828;
+}

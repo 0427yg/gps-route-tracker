@@ -1,0 +1,222 @@
+// ============================================================
+//  アプリ本体 — App.tsx
+// ============================================================
+//  画面全体を組み立てる中心のファイルです。
+//    - 上半分: 地図（MapView）
+//    - 下半分: 統計表示（距離・速度・時間）と操作ボタン、履歴一覧
+//  記録のロジックは useTracker フックに任せ、ここは主に「見た目」と
+//  「ボタンが押されたらフックの関数を呼ぶ」役割に集中します。
+// ============================================================
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import './App.css'
+import MapView from './MapView'
+import { useTracker } from './useTracker'
+import type { TrackPoint } from './useTracker'
+import { formatDistance, formatDuration, formatSpeed } from './utils/geo'
+import {
+  deleteTrack,
+  getTrackPoints,
+  listTracks,
+  type Point,
+  type Track,
+} from './db'
+
+function App() {
+  // 記録ロジックをまとめて取り出す（このフックが心臓部）
+  const {
+    status,
+    points,
+    distance,
+    currentSpeed,
+    averageSpeed,
+    elapsedMs,
+    error,
+    start,
+    pause,
+    resume,
+    stop,
+  } = useTracker()
+
+  // 保存済みの記録一覧
+  const [history, setHistory] = useState<Track[]>([])
+  // 履歴から選んで地図に表示している過去ルートの点（無ければ null）
+  const [viewingPoints, setViewingPoints] = useState<TrackPoint[] | null>(null)
+
+  // Wake Lock（記録中に画面が消えないようにする機能）の入れ物
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null)
+
+  // 履歴を読み込み直す関数
+  const reloadHistory = useCallback(async () => {
+    setHistory(await listTracks())
+  }, [])
+
+  // 最初の表示時に履歴を読み込む
+  useEffect(() => {
+    void reloadHistory()
+  }, [reloadHistory])
+
+  // 記録が終わった（idle になった）ら履歴を更新
+  useEffect(() => {
+    if (status === 'idle') {
+      void reloadHistory()
+    }
+  }, [status, reloadHistory])
+
+  // ------------------------------------------------------------
+  //  Wake Lock: 記録中はスマホの画面が自動で暗くならないようにする
+  // ------------------------------------------------------------
+  useEffect(() => {
+    async function requestWakeLock() {
+      // 対応していないブラウザもあるので存在チェック
+      if ('wakeLock' in navigator && status === 'recording') {
+        try {
+          wakeLockRef.current = await navigator.wakeLock.request('screen')
+        } catch {
+          // 失敗しても記録自体は続けられるので無視
+        }
+      }
+    }
+    void requestWakeLock()
+
+    // 記録中でなくなったら解除
+    return () => {
+      void wakeLockRef.current?.release()
+      wakeLockRef.current = null
+    }
+  }, [status])
+
+  // ------------------------------------------------------------
+  //  履歴の操作
+  // ------------------------------------------------------------
+
+  // 過去の記録を地図に表示する
+  const handleViewTrack = useCallback(async (track: Track) => {
+    if (track.id == null) return
+    const pts: Point[] = await getTrackPoints(track.id)
+    // DB の Point を地図用の TrackPoint に変換
+    setViewingPoints(
+      pts.map((p) => ({
+        lat: p.lat,
+        lng: p.lng,
+        timestamp: p.timestamp,
+        speed: p.speed,
+      })),
+    )
+  }, [])
+
+  // 過去の記録を削除する
+  const handleDeleteTrack = useCallback(
+    async (track: Track) => {
+      if (track.id == null) return
+      const ok = window.confirm('この記録を削除しますか？')
+      if (!ok) return
+      await deleteTrack(track.id)
+      setViewingPoints(null)
+      await reloadHistory()
+    },
+    [reloadHistory],
+  )
+
+  // 地図に描く点: 記録中なら現在のルート、そうでなければ選択中の過去ルート
+  const mapPoints = status === 'idle' && viewingPoints ? viewingPoints : points
+  // 追従は「記録中」のときだけ（過去ルート閲覧時は自由に動かせるように）
+  const follow = status === 'recording'
+
+  return (
+    <div className="app">
+      {/* 上半分: 地図 */}
+      <div className="map-area">
+        <MapView points={mapPoints} follow={follow} />
+      </div>
+
+      {/* 下半分: 操作パネル */}
+      <div className="panel">
+        {/* エラーがあれば赤く表示 */}
+        {error && <div className="error">{error}</div>}
+
+        {/* 統計表示 */}
+        <div className="stats">
+          <Stat label="距離" value={formatDistance(distance)} />
+          <Stat label="現在速度" value={formatSpeed(currentSpeed)} />
+          <Stat label="平均速度" value={formatSpeed(averageSpeed)} />
+          <Stat label="時間" value={formatDuration(elapsedMs)} />
+        </div>
+
+        {/* 操作ボタン（状態によって表示を切り替える） */}
+        <div className="controls">
+          {status === 'idle' && (
+            <button className="btn btn-start" onClick={() => void start()}>
+              ▶ 記録開始
+            </button>
+          )}
+
+          {status === 'recording' && (
+            <>
+              <button className="btn btn-pause" onClick={pause}>
+                ⏸ 一時停止
+              </button>
+              <button className="btn btn-stop" onClick={() => void stop()}>
+                ⏹ 停止
+              </button>
+            </>
+          )}
+
+          {status === 'paused' && (
+            <>
+              <button className="btn btn-start" onClick={resume}>
+                ▶ 再開
+              </button>
+              <button className="btn btn-stop" onClick={() => void stop()}>
+                ⏹ 停止
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* 履歴一覧（記録していないときだけ表示） */}
+        {status === 'idle' && (
+          <div className="history">
+            <h2>保存した記録</h2>
+            {history.length === 0 && <p className="empty">まだ記録がありません</p>}
+            <ul>
+              {history.map((track) => (
+                <li key={track.id}>
+                  <div className="history-info">
+                    <span className="history-name">{track.name}</span>
+                    <span className="history-dist">
+                      {formatDistance(track.distance)}
+                    </span>
+                  </div>
+                  <div className="history-actions">
+                    <button className="link" onClick={() => void handleViewTrack(track)}>
+                      表示
+                    </button>
+                    <button
+                      className="link danger"
+                      onClick={() => void handleDeleteTrack(track)}
+                    >
+                      削除
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// 統計の1項目（ラベル + 値）を表示する小さな部品
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="stat">
+      <span className="stat-label">{label}</span>
+      <span className="stat-value">{value}</span>
+    </div>
+  )
+}
+
+export default App
