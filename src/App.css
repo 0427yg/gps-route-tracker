@@ -156,3 +156,91 @@
 .link.danger {
   color: #c62828;
 }
+
+/* 自動一時停止中のお知らせ */
+.notice {
+  background: #fff8e1;
+  color: #f57f17;
+  padding: 8px 12px;
+  border-radius: 8px;
+  margin-bottom: 10px;
+  font-size: 14px;
+  text-align: center;
+}
+
+/* 合計ダッシュボード */
+.totals {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 8px 0 12px;
+  padding: 10px;
+  background: #e3f2fd;
+  border-radius: 8px;
+}
+
+.total-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.total-label {
+  font-size: 11px;
+  color: #1565c0;
+}
+
+.total-value {
+  font-size: 15px;
+  font-weight: bold;
+  color: #0d47a1;
+  margin-top: 2px;
+}
+
+/* 設定パネル */
+.settings {
+  margin-bottom: 12px;
+}
+
+.settings-toggle {
+  background: none;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 14px;
+  color: #424242;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+}
+
+.settings-body {
+  border: 1px solid #eeeeee;
+  border-top: none;
+  border-radius: 0 0 8px 8px;
+  padding: 10px 12px;
+}
+
+.setting-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 0;
+  font-size: 14px;
+  color: #424242;
+}
+
+.setting-row input[type='number'] {
+  width: 80px;
+  padding: 4px 6px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font-size: 14px;
+  text-align: right;
+}
+
+.settings-note {
+  font-size: 12px;
+  color: #9e9e9e;
+  margin: 6px 0 0;
+}

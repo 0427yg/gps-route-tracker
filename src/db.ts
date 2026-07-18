@@ -22,6 +22,15 @@ export interface Track {
   startedAt: number // 開始時刻（ミリ秒。Date.now() の値）
   endedAt?: number // 終了時刻（記録中はまだ無いので任意）
   distance: number // 合計移動距離（メートル）
+  steps?: number // 歩数（万歩計。古い記録には無いので任意）
+  maxSpeed?: number // 最高速度（m/s。古い記録には無いので任意）
+}
+
+// 記録終了時にまとめて保存する統計値の型
+export interface TrackStats {
+  distance: number // 合計距離（メートル）
+  steps: number // 歩数
+  maxSpeed: number // 最高速度（m/s）
 }
 
 // GPS で取得した点1つを表す型
@@ -77,12 +86,25 @@ export async function addPoint(point: Omit<Point, 'id'>): Promise<void> {
   await db.points.add(point)
 }
 
-// 記録を終了する（終了時刻と最終的な距離を保存）
-export async function endTrack(trackId: number, distance: number): Promise<void> {
+// 記録を終了する（終了時刻と最終的な統計値を保存）
+export async function endTrack(
+  trackId: number,
+  stats: TrackStats,
+): Promise<void> {
   await db.tracks.update(trackId, {
     endedAt: Date.now(),
-    distance,
+    distance: stats.distance,
+    steps: stats.steps,
+    maxSpeed: stats.maxSpeed,
   })
+}
+
+// 記録の名前を変更する
+export async function updateTrackName(
+  trackId: number,
+  name: string,
+): Promise<void> {
+  await db.tracks.update(trackId, { name })
 }
 
 // 保存済みの記録を新しい順に一覧取得する

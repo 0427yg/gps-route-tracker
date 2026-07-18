@@ -69,3 +69,49 @@ export function formatDuration(ms: number): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
 }
+
+// ペース（1km あたりの所要時間）を「5'30"/km」の形にする。
+// ランニングやウォーキングでよく使う指標。速度が速いほどペースは小さくなる。
+//   ペース(秒/km) = 1000m ÷ 速度(m/s)
+export function formatPace(metersPerSecond: number | null): string {
+  // 止まっている・遅すぎるときは意味のある値にならないので "--" を返す
+  if (metersPerSecond == null || metersPerSecond < 0.1) {
+    return `--'--"/km`
+  }
+  const secondsPerKm = 1000 / metersPerSecond
+  const minutes = Math.floor(secondsPerKm / 60)
+  const seconds = Math.round(secondsPerKm % 60)
+  // 秒が60になったら分へ繰り上げる（丸めの都合で起きることがある）
+  const m = seconds === 60 ? minutes + 1 : minutes
+  const s = seconds === 60 ? 0 : seconds
+  return `${m}'${String(s).padStart(2, '0')}"/km`
+}
+
+// 歩数を「1,234 歩」のように3桁区切りで表示する
+export function formatSteps(steps: number): string {
+  return `${Math.round(steps).toLocaleString('ja-JP')} 歩`
+}
+
+// ------------------------------------------------------------
+//  消費カロリーの概算（あくまで目安）
+// ------------------------------------------------------------
+//  ざっくり式: 消費カロリー(kcal) ≒ 係数 × 体重(kg) × 距離(km)
+//  歩行はおよそ 0.5、速い移動（走る）ほど係数は大きくなる。
+//  ここでは速度から歩き/走りを大まかに判定して係数を変えている。
+//  正確な計測ではないので「参考値」として扱う。
+export function estimateCalories(
+  distanceMeters: number,
+  weightKg: number,
+  averageSpeedMps: number | null,
+): number {
+  const distanceKm = distanceMeters / 1000
+  // 時速に直して係数を決める（8km/h以上なら走行とみなす）
+  const kmPerHour = (averageSpeedMps ?? 0) * 3.6
+  const factor = kmPerHour >= 8 ? 0.9 : 0.5
+  return factor * weightKg * distanceKm
+}
+
+// カロリーを「123 kcal」の文字にする
+export function formatCalories(kcal: number): string {
+  return `${Math.round(kcal)} kcal`
+}
