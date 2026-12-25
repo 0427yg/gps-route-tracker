@@ -9,7 +9,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 //     2. service worker … オフラインでも動くようにファイルをキャッシュする仕組み
 //   VitePWA はこの 2 つを自動生成してくれます。
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   // server … 開発サーバー(npm run dev)の設定
   server: {
     // allowedHosts … 外部ホスト名からのアクセス許可。
@@ -20,6 +20,9 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
+      // Android アプリ版では PWA 機能を使わない。
+      //   service worker が古い画面をキャッシュし、APK を更新しても反映されなくなるのを防ぐため。
+      disable: mode === 'android',
       // registerType: 'autoUpdate' … 新しいバージョンを公開したら自動で更新する
       registerType: 'autoUpdate',
       // 開発中（npm run dev）でも PWA の動作を確認できるようにする
@@ -59,4 +62,4 @@ export default defineConfig({
       },
     }),
   ],
-})
+}))

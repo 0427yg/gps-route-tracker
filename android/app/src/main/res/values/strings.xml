@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">GPSルート記録</string>
+    <string name="title_activity_main">GPSルート記録</string>
+    <string name="package_name">io.github.yg0427.gpsroutetracker</string>
+    <string name="custom_url_scheme">io.github.yg0427.gpsroutetracker</string>
+    <!-- 記録中に出す通知の設定（background-geolocation プラグインが読む） -->
+    <string name="capacitor_background_geolocation_notification_channel_name">ルートの記録</string>
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_tracking</string>
+    <string name="capacitor_background_geolocation_notification_color">#1565C0</string>
+</resources>

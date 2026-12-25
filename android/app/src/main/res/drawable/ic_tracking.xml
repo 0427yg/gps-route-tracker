@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 記録中の通知に使う小さなアイコン（白一色・背景は透明） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,22 L5,9 A7,7 0 1,1 19,9 Z M12,6.2 A2.8,2.8 0 1,0 12,11.8 A2.8,2.8 0 1,0 12,6.2 Z" />
+</vector>

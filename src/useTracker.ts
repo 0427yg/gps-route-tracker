@@ -17,7 +17,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { addPoint, createTrack, endTrack } from './db'
 import { distanceBetween } from './utils/geo'
+import { isNativeApp, watchLocation } from './locationSource'
+import type { GpsFix } from './locationSource'
 import { usePedometer } from './usePedometer'
+import { movingTimeSince } from './utils/movingTime'
 
 // 記録の状態を表す型。この3つのどれかになる。
 export type TrackerStatus = 'idle' | 'recording' | 'paused'
@@ -38,8 +41,6 @@ export interface TrackerOptions {
 
 // --- 記録の調整値 ---
 const MAX_ACCURACY_M = 30 // GPS の誤差(m)がこれより大きい点は精度が悪いので捨てる
-const AUTOPAUSE_SPEED_MPS = 0.5 // これ未満の速度が続いたら「止まっている」とみなす
-const AUTOPAUSE_DELAY_MS = 5000 // 止まってから自動一時停止に入るまでの時間
 
 export function useTracker(options: TrackerOptions) {
   // --- React の「状態」。値が変わると画面が自動で描き直される ---
@@ -57,13 +58,15 @@ export function useTracker(options: TrackerOptions) {
 
   // --- useRef は「画面の描き直しに関係しない値の入れ物」。
   //     GPS の監視ID や、計算途中の値を覚えておくのに使う ---
-  const watchIdRef = useRef<number | null>(null) // watchPosition の監視ID
+  const stopWatchRef = useRef<(() => void) | null>(null) // GPS監視を止める関数（監視中だけ入る）
   const trackIdRef = useRef<number | null>(null) // 今記録中の Track の id
   const lastPointRef = useRef<TrackPoint | null>(null) // 直前の点（距離計算用）
   const statusRef = useRef<TrackerStatus>('idle') // 最新の状態（コールバック内で参照）
   const distanceRef = useRef<number>(0) // 最新の合計距離（保存時に確実に使うため ref でも保持）
   const maxSpeedRef = useRef<number>(0) // 最新の最高速度（保存時に使う）
   const lastMoveTimeRef = useRef<number>(0) // 最後に「実際に動いた」時刻（自動一時停止の判定用）
+  const lastTickRef = useRef<number>(0) // 最後に経過時間を計算した時刻
+  const currentSpeedRef = useRef<number | null>(null) // 最新の速度（経過時間の計算で使う）
   // 設定は最新の値をコールバック内で使えるよう ref にも保持する
   const optionsRef = useRef(options)
   useEffect(() => {
@@ -75,23 +78,41 @@ export function useTracker(options: TrackerOptions) {
     statusRef.current = status
   }, [status])
 
+  // 前回の計算から今までの「動いていた時間」を足す。
+  // タイマーと GPS 受信の両方から呼ぶ（画面オフ中はタイマーが間引かれるため）。
+  const updateElapsed = useCallback(() => {
+    const now = Date.now()
+    const { addMs, autoPaused } = movingTimeSince({
+      lastTick: lastTickRef.current,
+      now,
+      lastMoveTime: lastMoveTimeRef.current,
+      speed: currentSpeedRef.current,
+      autoPause: optionsRef.current.autoPause,
+    })
+    lastTickRef.current = now
+    setAutoPaused(autoPaused)
+    if (addMs > 0) setElapsedMs((prev) => prev + addMs)
+  }, [])
+
   // ------------------------------------------------------------
   //  GPS から新しい位置が届くたびに呼ばれる処理
   // ------------------------------------------------------------
-  const handlePosition = useCallback((pos: GeolocationPosition) => {
+  const handleFix = useCallback((fix: GpsFix) => {
     // 一時停止中は点を記録しない
     if (statusRef.current !== 'recording') return
 
+    setError(null) // 位置が届いたので、以前のエラー表示は消す
+
     // GPS の誤差が大きい点は距離がブレる原因になるので捨てる
-    if (pos.coords.accuracy != null && pos.coords.accuracy > MAX_ACCURACY_M) {
+    if (fix.accuracy != null && fix.accuracy > MAX_ACCURACY_M) {
       return
     }
 
     const newPoint: TrackPoint = {
-      lat: pos.coords.latitude,
-      lng: pos.coords.longitude,
-      timestamp: pos.timestamp,
-      speed: pos.coords.speed, // 端末が対応していれば m/s、なければ null
+      lat: fix.lat,
+      lng: fix.lng,
+      timestamp: fix.timestamp,
+      speed: fix.speed,
     }
 
     // 直前の点があれば、その間の距離を足す
@@ -110,6 +131,8 @@ export function useTracker(options: TrackerOptions) {
     // 画面に描くための点を追加
     setPoints((prev) => [...prev, newPoint])
     setCurrentSpeed(newPoint.speed)
+    currentSpeedRef.current = newPoint.speed
+    updateElapsed()
 
     // 最高速度を更新（端末が速度を返す場合のみ）
     if (newPoint.speed != null && newPoint.speed > maxSpeedRef.current) {
@@ -127,81 +150,34 @@ export function useTracker(options: TrackerOptions) {
         speed: newPoint.speed,
       })
     }
-  }, [])
-
-  // GPS でエラーが起きたとき（権限拒否など）
-  const handleError = useCallback((err: GeolocationPositionError) => {
-    if (err.code === err.PERMISSION_DENIED) {
-      setError('位置情報の利用が許可されていません。ブラウザの設定を確認してください。')
-    } else if (err.code === err.POSITION_UNAVAILABLE) {
-      setError('現在地を取得できませんでした。電波やGPSの状態を確認してください。')
-    } else {
-      setError('位置情報の取得中にエラーが発生しました。')
-    }
-  }, [])
+  }, [updateElapsed])
 
   // ------------------------------------------------------------
   //  GPS 監視を開始する内部関数
+  //  （Web と Android アプリの違いは locationSource.ts が吸収する）
   // ------------------------------------------------------------
   const startWatching = useCallback(() => {
-    // このブラウザが位置情報に対応しているか確認
-    if (!('geolocation' in navigator)) {
-      setError('このブラウザは位置情報に対応していません。')
-      return
-    }
     // すでに監視中なら二重に始めない
-    if (watchIdRef.current != null) return
-
-    // watchPosition … 位置が変わるたびに繰り返し通知してくれる（1回だけの getCurrentPosition と違う）
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      handlePosition,
-      handleError,
-      {
-        enableHighAccuracy: true, // GPS を使って高精度に（消費電力は増える）
-        maximumAge: 0, // キャッシュを使わず常に最新を取得
-        timeout: 10000, // 10秒取れなければエラー扱い
-      },
-    )
-  }, [handlePosition, handleError])
+    if (stopWatchRef.current != null) return
+    stopWatchRef.current = watchLocation(handleFix, setError)
+  }, [handleFix])
 
   // GPS 監視を止める内部関数
   const stopWatching = useCallback(() => {
-    if (watchIdRef.current != null) {
-      navigator.geolocation.clearWatch(watchIdRef.current)
-      watchIdRef.current = null
-    }
+    stopWatchRef.current?.()
+    stopWatchRef.current = null
   }, [])
 
   // ------------------------------------------------------------
   //  経過時間の更新（記録中だけ、1秒ごとにカウントアップ）
   //  自動一時停止が有効なときは、止まっている間は時間を進めない。
   // ------------------------------------------------------------
-  // 現在速度を ref にも保持（タイマー内で最新値を見るため）
-  const currentSpeedRef = useRef<number | null>(null)
-  useEffect(() => {
-    currentSpeedRef.current = currentSpeed
-  }, [currentSpeed])
-
   useEffect(() => {
     if (status !== 'recording') return
-    const timer = setInterval(() => {
-      // 自動一時停止: 一定時間「動いていない」なら時間を進めず、止まった印を付ける
-      const stopped =
-        optionsRef.current.autoPause &&
-        Date.now() - lastMoveTimeRef.current > AUTOPAUSE_DELAY_MS &&
-        (currentSpeedRef.current == null ||
-          currentSpeedRef.current < AUTOPAUSE_SPEED_MPS)
-      if (stopped) {
-        setAutoPaused(true)
-        return // 時間を足さない
-      }
-      setAutoPaused(false)
-      // 1秒ぶん足す（動いていた時間だけを積み上げる）
-      setElapsedMs((prev) => prev + 1000)
-    }, 1000)
+    const timer = setInterval(updateElapsed, 1000)
     // useEffect の後片付け: 記録中でなくなったらタイマーを止める
     return () => clearInterval(timer)
-  }, [status])
+  }, [status, updateElapsed])
 
   // ------------------------------------------------------------
   //  ボタンから呼ぶ操作（開始・一時停止・再開・停止）
@@ -220,30 +196,36 @@ export function useTracker(options: TrackerOptions) {
     lastPointRef.current = null
     distanceRef.current = 0
     maxSpeedRef.current = 0
+    currentSpeedRef.current = null
     lastMoveTimeRef.current = Date.now()
 
     // DB に新しい記録を作る
     const name = new Date().toLocaleString('ja-JP') + ' の記録'
     trackIdRef.current = await createTrack(name)
+    lastTickRef.current = Date.now()
 
     setStatus('recording')
     statusRef.current = 'recording'
     startWatching()
-    void pedometer.start() // 万歩計もスタート
+    // 万歩計もスタート。Android アプリ版では使わない（画面オフ中は加速度センサーの
+    // 値が届かず歩数が少なく出るため、「距離 ÷ 歩幅」の概算に統一する）
+    if (!isNativeApp) void pedometer.start()
   }, [startWatching, pedometer])
 
   // 一時停止（GPS監視は止めず、点の記録だけ止める）
   const pause = useCallback(() => {
     if (statusRef.current !== 'recording') return
+    updateElapsed() // 一時停止する瞬間までの時間を足しておく
     setStatus('paused')
     statusRef.current = 'paused'
     // 再開時に前の点とつながって直線を引かないよう、直前の点を忘れる
     lastPointRef.current = null
-  }, [])
+  }, [updateElapsed])
 
   // 再開
   const resume = useCallback(() => {
     if (statusRef.current !== 'paused') return
+    lastTickRef.current = Date.now() // 止めていた間の時間は数えない
     lastMoveTimeRef.current = Date.now() // 再開直後にすぐ自動停止しないように
     setStatus('recording')
     statusRef.current = 'recording'

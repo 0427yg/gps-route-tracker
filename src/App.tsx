@@ -23,11 +23,13 @@ import {
   formatSpeed,
   formatSteps,
 } from './utils/geo'
-import { buildGpx, downloadGpx } from './utils/gpx'
+import { buildGpx, exportGpx } from './utils/gpx'
+import { isNativeApp } from './locationSource'
 import {
   deleteTrack,
   getTrackPoints,
   listTracks,
+  recoverUnfinishedTracks,
   updateTrackName,
   type Point,
   type Track,
@@ -71,9 +73,12 @@ function App() {
     setHistory(await listTracks())
   }, [])
 
-  // 最初の表示時に履歴を読み込む
+  // 最初の表示時に、途中で終わってしまった記録を仕上げてから履歴を読み込む
+  const strideAtLaunchRef = useRef(settings.strideMeters)
   useEffect(() => {
-    void reloadHistory()
+    void recoverUnfinishedTracks(Date.now(), strideAtLaunchRef.current).then(
+      reloadHistory,
+    )
   }, [reloadHistory])
 
   // 記録が終わった（idle になった）ら履歴を更新
@@ -85,11 +90,13 @@ function App() {
 
   // ------------------------------------------------------------
   //  Wake Lock: 記録中はスマホの画面が自動で暗くならないようにする
+  //  （Android アプリ版は画面オフでも記録できるので使わない）
   // ------------------------------------------------------------
   useEffect(() => {
+    if (isNativeApp || status !== 'recording') return
     async function requestWakeLock() {
       // 対応していないブラウザもあるので存在チェック
-      if ('wakeLock' in navigator && status === 'recording') {
+      if ('wakeLock' in navigator && document.visibilityState === 'visible') {
         try {
           wakeLockRef.current = await navigator.wakeLock.request('screen')
         } catch {
@@ -98,9 +105,12 @@ function App() {
       }
     }
     void requestWakeLock()
+    // 他のアプリへ切り替えると自動で解除されるので、戻ってきたらかけ直す
+    document.addEventListener('visibilitychange', requestWakeLock)
 
     // 記録中でなくなったら解除
     return () => {
+      document.removeEventListener('visibilitychange', requestWakeLock)
       void wakeLockRef.current?.release()
       wakeLockRef.current = null
     }
@@ -158,7 +168,11 @@ function App() {
     const gpx = buildGpx(track, pts)
     // ファイル名に使えない文字を _ に置き換える
     const safeName = track.name.replace(/[\\/:*?"<>|]/g, '_')
-    downloadGpx(`${safeName}.gpx`, gpx)
+    try {
+      await exportGpx(`${safeName}.gpx`, gpx)
+    } catch {
+      window.alert('GPX を書き出せませんでした。')
+    }
   }, [])
 
   // 全記録の合計（ダッシュボード表示用）
@@ -358,7 +372,7 @@ function SettingsPanel({
             />
           </label>
           <p className="settings-note">
-            ※ 歩数はセンサー未対応時に「距離 ÷ 歩幅」で概算します。カロリーは体重を使ったおおよその目安です。
+            ※ 歩数は{isNativeApp ? '' : 'センサー未対応時に'}「距離 ÷ 歩幅」で概算します。カロリーは体重を使ったおおよその目安です。
           </p>
         </div>
       )}

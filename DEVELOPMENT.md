@@ -1,6 +1,6 @@
 # 開発・検証記録 — GPS移動ルート記録 PWA
 
-最終更新: 2026-07-18
+最終更新: 2026-12-25
 
 公開URL: https://gps-route-tracker-six.vercel.app/
 ソースコード: https://github.com/0427yg/gps-route-tracker
@@ -8,7 +8,7 @@
 ## 概要
 
 Android 向けの PWA。GPS で現在地を取得し、Leaflet 地図上に移動ルートを記録するアプリ。
-記録の開始 / 一時停止 / 再開 / 停止ができ、移動距離・速度・経過時間を表示。ルートは端末内（IndexedDB）に永続保存する。前面表示中のみ記録する方針。
+記録の開始 / 一時停止 / 再開 / 停止ができ、移動距離・速度・経過時間を表示。ルートは端末内（IndexedDB）に永続保存する。Web 版は前面表示中のみ、Android アプリ版（APK）はバックグラウンドでも記録する。
 
 学習目的のため、ファイル数を最小限にし、コードには日本語コメントを多めに入れている。
 
@@ -30,9 +30,12 @@ Android 向けの PWA。GPS で現在地を取得し、Leaflet 地図上に移�
 | `src/utils/geo.ts` | Haversine 距離計算、距離 / 速度 / 時間 / ペース / カロリーの整形 |
 | `src/utils/gpx.ts` | 記録を GPX ファイルに書き出す |
 | `src/useTracker.ts` | 記録の中核フック（状態管理・GPS監視・距離/速度算出・精度フィルタ・自動一時停止） |
+| `src/locationSource.ts` | GPS の入り口。Web は `watchPosition`、Android アプリはバックグラウンド対応プラグインを使う |
+| `src/utils/movingTime.ts` | 「動いていた時間」の計算（自動一時停止を含む） |
 | `src/usePedometer.ts` | 万歩計（加速度センサーで歩数検出） |
 | `src/useSettings.ts` | 設定（体重・歩幅・自動一時停止）を localStorage に保存 |
 | `src/MapView.tsx` | 地図描画（現在地追従 `Recenter`、過去ルート表示 `FitRoute`） |
+| `capacitor.config.ts` / `android/` | Android アプリ版（Capacitor）の設定とプロジェクト |
 | `src/App.tsx` | 画面全体の統合（統計 / ボタン / 履歴 / 設定 / 合計 / Wake Lock） |
 
 ## コマンド
@@ -146,7 +149,47 @@ git push
 
 ### バックグラウンド記録を見送った理由
 
-純粋な PWA / Web では、画面オフや他アプリ表示中に GPS を継続取得し続けることが**できない**（`watchPosition` は前面のときだけ動く。Web に常時バックグラウンド測位の API が無い）。実現するにはアプリを **ネイティブ化**（Capacitor / TWA でラップし、ネイティブの位置情報プラグイン＋フォアグラウンドサービスを使う）必要があり、別プロジェクト級の作業になる。今回は「前面表示中のみ記録（画面は Wake Lock で維持）」の方針を維持し、バックグラウンド記録は今後の候補として保留した。
+純粋な PWA / Web では、画面オフや他アプリ表示中に GPS を継続取得し続けることが**できない**（`watchPosition` は前面のときだけ動く。Web に常時バックグラウンド測位の API が無い）。実現するにはアプリを **ネイティブ化**（Capacitor / TWA でラップし、ネイティブの位置情報プラグイン＋フォアグラウンドサービスを使う）必要があり、別プロジェクト級の作業になる。当時は「前面表示中のみ記録（画面は Wake Lock で維持）」の方針を維持し、バックグラウンド記録は今後の候補として保留した。→ 2026-12-25 に Android アプリ版として対応（下記）。
+
+## Android アプリ版（2026-12-25）
+
+Capacitor で Web 版と同じコードを包み、画面オフや他のアプリの使用中も記録できるようにした。自分用に APK を直接インストールする想定。Android 8.0 以上。
+
+### Web 版との違い
+
+| | Web 版 | Android アプリ版 |
+| --- | --- | --- |
+| GPS | `watchPosition`（前面のみ） | `@capacitor-community/background-geolocation`（記録中は通知が出続ける） |
+| 画面 | Wake Lock で消灯を防ぐ | 消灯してよい |
+| 歩数 | 加速度センサー（無ければ概算） | 常に「距離 ÷ 歩幅」の概算 |
+| GPX | ダウンロード | 共有メニュー |
+| 更新 | push で自動 | APK を作り直して入れ直す |
+
+記録データは Web 版とアプリ版で別々に保存される（自動では移らない）。アプリ版の記録は Google の自動バックアップの対象外にしている（`allowBackup="false"`）。**アンインストールすると記録は消える。**
+
+### ビルド方法
+
+必要なもの: Node.js 24 以上、JDK 21、Android SDK（Platform 37）、署名鍵。
+
+1. `android/` に署名鍵 `gps-route-tracker.keystore` と `keystore.properties` を置く（公開リポジトリには入れない）
+2. `android/app/build.gradle` の `versionCode` を 1 増やす
+3. `npm ci` → `npm run apk`（Windows では `npm run build:android` のあと `android` フォルダで `.\gradlew.bat assembleRelease`）
+4. `android/app/build/outputs/apk/release/app-release.apk` をスマホに入れる
+
+**署名鍵を失くすと上書き更新ができなくなる**（アンインストールが必要になり、記録が消える）。必ず別の場所にも保管する。
+
+### スマホ側の設定
+
+- 位置情報は「アプリの使用中のみ許可」かつ「正確な位置情報」オン。「常に許可」は不要
+- 通知を許可する
+- 設定 → アプリ → GPSルート記録 → バッテリー →「制限なし」（途中で止まるのを防ぐ）
+- 最近使ったアプリの一覧からスワイプで消すと、記録も止まる
+
+### あわせて直したこと（Web 版にも効く）
+
+- 経過時間を「1秒ごとに +1」から実際の時計で測る方式に変更（画面オフ中のずれを防ぐ）
+- 停止ボタンを押す前にアプリが終了した記録を、次の起動時に保存済みの点から仕上げる
+- Web 版で他のアプリから戻ったあと、Wake Lock をかけ直す
 
 ## 修正したバグ
 
@@ -161,7 +204,8 @@ git push
 ## 未対応・今後の候補
 
 - 既に 0m で保存済みの古い記録は 0m のまま（削除して再記録が必要）
-- バックグラウンド記録（下記の理由で保留）
+- Android アプリ版のバックグラウンド歩数計測（今は距離からの概算）
+- GPX の読み込み（Web 版の記録を Android アプリ版へ移す手段が無い）
 
 ## 実機での使い方（メモ）
 

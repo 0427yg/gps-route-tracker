@@ -14,6 +14,7 @@
 
 import Dexie from 'dexie'
 import type { Table } from 'dexie'
+import { distanceBetween } from './utils/geo'
 
 // 1回の記録（ルート全体）を表す型
 export interface Track {
@@ -97,6 +98,37 @@ export async function endTrack(
     steps: stats.steps,
     maxSpeed: stats.maxSpeed,
   })
+}
+
+// 停止ボタンを押す前にアプリが終了してしまった記録を、保存済みの点から仕上げる。
+// before より前に始まり、終了時刻がまだ無い記録が対象。
+export async function recoverUnfinishedTracks(
+  before: number,
+  strideMeters: number,
+): Promise<void> {
+  const unfinished = await db.tracks
+    .where('startedAt')
+    .below(before)
+    .filter((t) => t.endedAt == null)
+    .toArray()
+  for (const track of unfinished) {
+    if (track.id == null) continue
+    const points = await getTrackPoints(track.id)
+    let distance = 0
+    let maxSpeed = 0
+    points.forEach((p, i) => {
+      if (p.speed != null && p.speed > maxSpeed) maxSpeed = p.speed
+      if (i === 0) return
+      const d = distanceBetween(points[i - 1].lat, points[i - 1].lng, p.lat, p.lng)
+      if (d >= 1) distance += d // 記録中と同じく、1m 未満はブレとして無視
+    })
+    await db.tracks.update(track.id, {
+      endedAt: points.at(-1)?.timestamp ?? track.startedAt,
+      distance,
+      steps: Math.round(distance / strideMeters),
+      maxSpeed,
+    })
+  }
 }
 
 // 記録の名前を変更する

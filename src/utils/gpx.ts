@@ -7,7 +7,10 @@
 //  中身は XML（タグで囲んだテキスト）です。
 // ============================================================
 
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
+import { Share } from '@capacitor/share'
 import type { Point, Track } from '../db'
+import { isNativeApp } from '../locationSource'
 
 // XML に使えない文字（< > & など）を安全な形に置き換える
 function escapeXml(text: string): string {
@@ -40,8 +43,29 @@ ${trkpts}
 </gpx>`
 }
 
+// GPX をファイルとして書き出す。
+// Web 版はダウンロード、Android アプリ版は共有メニュー（Google ドライブ、メールなど）を開く。
+export async function exportGpx(filename: string, gpxText: string): Promise<void> {
+  if (!isNativeApp) {
+    downloadGpx(filename, gpxText)
+    return
+  }
+  const { uri } = await Filesystem.writeFile({
+    path: filename,
+    data: gpxText,
+    directory: Directory.Cache, // 一時置き場。共有先に渡せればよい
+    encoding: Encoding.UTF8,
+  })
+  try {
+    await Share.share({ title: filename, files: [uri] })
+  } catch (err) {
+    // 共有メニューを閉じただけのときも失敗扱いで返ってくるので、それは無視する
+    if (!(err instanceof Error && /cancel/i.test(err.message))) throw err
+  }
+}
+
 // GPX 文字列をファイルとしてダウンロードさせる
-export function downloadGpx(filename: string, gpxText: string): void {
+function downloadGpx(filename: string, gpxText: string): void {
   // Blob = メモリ上の一時ファイル。それへのURLを作ってリンクを押したことにする。
   const blob = new Blob([gpxText], { type: 'application/gpx+xml' })
   const url = URL.createObjectURL(blob)
