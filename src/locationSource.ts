@@ -30,12 +30,17 @@ type OnFix = (fix: GpsFix) => void
 type OnError = (message: string) => void
 
 // 位置の監視を始める。戻り値の関数を呼ぶと監視が止まる。
-export function watchLocation(onFix: OnFix, onError: OnError): () => void {
-  return isNativeApp ? watchNative(onFix, onError) : watchWeb(onFix, onError)
+// background: false にすると、Android アプリ版でも通知を出さず、表示中だけ取得する。
+export function watchLocation(
+  onFix: OnFix,
+  onError: OnError,
+  { background = true }: { background?: boolean } = {},
+): () => void {
+  return isNativeApp ? watchNative(onFix, onError, background) : watchWeb(onFix, onError)
 }
 
 // --- Android アプリ版 ---
-function watchNative(onFix: OnFix, onError: OnError): () => void {
+function watchNative(onFix: OnFix, onError: OnError, background: boolean): () => void {
   let stopped = false
 
   const reportError = (err: { code?: string } | undefined) => {
@@ -50,8 +55,10 @@ function watchNative(onFix: OnFix, onError: OnError): () => void {
   const watcherId = BackgroundGeolocation.addWatcher(
     {
       // backgroundMessage を指定すると、バックグラウンドでも位置が届く
-      backgroundTitle: 'ルートを記録中',
-      backgroundMessage: 'タップするとアプリに戻ります',
+      ...(background && {
+        backgroundTitle: 'ルートを記録中',
+        backgroundMessage: 'タップするとアプリに戻ります',
+      }),
       requestPermissions: true,
       stale: false,
       distanceFilter: 0,

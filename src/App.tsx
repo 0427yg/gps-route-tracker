@@ -14,6 +14,7 @@ import MapView from './MapView'
 import { useTracker } from './useTracker'
 import type { TrackPoint } from './useTracker'
 import { useSettings } from './useSettings'
+import { useCurrentLocation } from './useCurrentLocation'
 import {
   estimateCalories,
   formatCalories,
@@ -59,6 +60,10 @@ function App() {
     strideMeters: settings.strideMeters,
     autoPause: settings.autoPause,
   })
+
+  // 記録前に現在地を地図へ出すためのもの（記録には残らない）
+  const { location, locating, locateError, locate, cancelLocate, clearLocation } =
+    useCurrentLocation()
 
   // 保存済みの記録一覧
   const [history, setHistory] = useState<Track[]>([])
@@ -123,6 +128,7 @@ function App() {
   // 過去の記録を地図に表示する
   const handleViewTrack = useCallback(async (track: Track) => {
     if (track.id == null) return
+    clearLocation() // 現在地の表示を消して、ルートに地図を合わせる
     const pts: Point[] = await getTrackPoints(track.id)
     // DB の Point を地図用の TrackPoint に変換
     setViewingPoints(
@@ -133,7 +139,7 @@ function App() {
         speed: p.speed,
       })),
     )
-  }, [])
+  }, [clearLocation])
 
   // 過去の記録を削除する
   const handleDeleteTrack = useCallback(
@@ -188,6 +194,16 @@ function App() {
   // カロリー概算（記録中の表示用）
   const calories = estimateCalories(distance, settings.weightKg, averageSpeed)
 
+  // 記録開始: 現在地の取得が途中なら、記録用の GPS に任せて打ち切る
+  const handleStart = () => {
+    cancelLocate()
+    void start()
+  }
+
+  // 記録の最初の点が届くまでは、取得済みの現在地を出しておく
+  const shownLocation = status === 'idle' || points.length === 0 ? location : null
+  const shownError = error ?? (status === 'idle' ? locateError : null)
+
   // 地図に描く点: 記録中なら現在のルート、そうでなければ選択中の過去ルート
   const mapPoints = status === 'idle' && viewingPoints ? viewingPoints : points
   // 追従は「記録中」のときだけ（過去ルート閲覧時は自由に動かせるように）
@@ -197,13 +213,18 @@ function App() {
     <div className="app">
       {/* 上半分: 地図 */}
       <div className="map-area">
-        <MapView points={mapPoints} follow={follow} />
+        <MapView points={mapPoints} follow={follow} location={shownLocation} />
+        {status === 'idle' && (
+          <button className="locate-btn" onClick={locate} disabled={locating}>
+            {locating ? '取得中…' : '📍 現在地'}
+          </button>
+        )}
       </div>
 
       {/* 下半分: 操作パネル */}
       <div className="panel">
         {/* エラーがあれば赤く表示 */}
-        {error && <div className="error">{error}</div>}
+        {shownError && <div className="error">{shownError}</div>}
 
         {/* 自動一時停止中のお知らせ */}
         {autoPaused && status === 'recording' && (
@@ -225,7 +246,7 @@ function App() {
         {/* 操作ボタン（状態によって表示を切り替える） */}
         <div className="controls">
           {status === 'idle' && (
-            <button className="btn btn-start" onClick={() => void start()}>
+            <button className="btn btn-start" onClick={handleStart}>
               ▶ 記録開始
             </button>
           )}

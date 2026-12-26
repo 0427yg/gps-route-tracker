@@ -16,6 +16,29 @@
 .map-area {
   flex: 1;
   min-height: 0; /* これが無いと地図がはみ出すことがある */
+  position: relative; /* 現在地ボタンを地図の上に重ねるため */
+}
+
+/* 現在地ボタン: 地図の右上に重ねる */
+.locate-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1000; /* Leaflet の部品より手前に出す */
+  min-height: 44px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 22px;
+  background: #ffffff;
+  color: #1565c0;
+  font-size: 15px;
+  font-weight: bold;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+.locate-btn:disabled {
+  color: #757575;
 }
 
 /* 操作パネル: 下部に固定的に置く */

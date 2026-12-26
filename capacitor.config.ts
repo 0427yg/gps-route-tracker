@@ -8,7 +8,7 @@ const config: CapacitorConfig = {
   appName: 'GPSルート記録',
   webDir: 'dist-android', // npm run build:android の出力先
   // 地図タイル（OpenStreetMap）の利用規約に沿って、アプリ名を名乗る
-  appendUserAgent: 'GPSRouteTracker/1.0',
+  appendUserAgent: 'GPSRouteTracker/1.1',
   android: {
     // これが無いと、バックグラウンドに入って5分ほどで位置情報が JavaScript に届かなくなる
     // （background-geolocation プラグインの README で指定されている設定）

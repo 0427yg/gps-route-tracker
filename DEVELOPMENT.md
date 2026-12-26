@@ -31,6 +31,7 @@ Android 向けの PWA。GPS で現在地を取得し、Leaflet 地図上に移�
 | `src/utils/gpx.ts` | 記録を GPX ファイルに書き出す |
 | `src/useTracker.ts` | 記録の中核フック（状態管理・GPS監視・距離/速度算出・精度フィルタ・自動一時停止） |
 | `src/locationSource.ts` | GPS の入り口。Web は `watchPosition`、Android アプリはバックグラウンド対応プラグインを使う |
+| `src/useCurrentLocation.ts` | 記録前に現在地を地図へ出す「現在地」ボタン（記録には残らない。アプリ版でも通知は出ない） |
 | `src/utils/movingTime.ts` | 「動いていた時間」の計算（自動一時停止を含む） |
 | `src/usePedometer.ts` | 万歩計（加速度センサーで歩数検出） |
 | `src/useSettings.ts` | 設定（体重・歩幅・自動一時停止）を localStorage に保存 |

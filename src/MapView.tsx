@@ -13,15 +13,17 @@
 //    - 現在地に合わせて地図を自動でスクロール（追従）する
 // ============================================================
 
-import { MapContainer, TileLayer, Polyline, CircleMarker, useMap } from 'react-leaflet'
+import { MapContainer, TileLayer, Polyline, Circle, CircleMarker, useMap } from 'react-leaflet'
 import { useEffect } from 'react'
 import type { TrackPoint } from './useTracker'
+import type { GpsFix } from './locationSource'
 import 'leaflet/dist/leaflet.css' // Leaflet の見た目に必要なCSS
 
 // 親（App）から受け取る値の型
 interface MapViewProps {
   points: TrackPoint[] // 描画するルートの点
   follow: boolean // 現在地に地図を追従させるか
+  location: GpsFix | null // 「現在地」ボタンで取得した位置（無ければ null）
 }
 
 // 地図を現在地へ動かすための小さな補助部品。
@@ -34,6 +36,16 @@ function Recenter({ lat, lng, follow }: { lat: number; lng: number; follow: bool
     }
   }, [lat, lng, follow, map])
   return null // 画面には何も描かない部品
+}
+
+// 「現在地」ボタンで位置が届くたびに、地図をそこへ動かす部品。
+function ShowLocation({ location }: { location: GpsFix }) {
+  const map = useMap()
+  useEffect(() => {
+    // 広域を表示していたら、周りの道が分かる大きさまで拡大する
+    map.setView([location.lat, location.lng], Math.max(map.getZoom(), 16))
+  }, [location, map])
+  return null
 }
 
 // 過去ルートを「表示」したときに、ルート全体が画面に収まるよう地図を合わせる部品。
@@ -58,7 +70,7 @@ function FitRoute({ line, enabled }: { line: [number, number][]; enabled: boolea
   return null
 }
 
-export default function MapView({ points, follow }: MapViewProps) {
+export default function MapView({ points, follow, location }: MapViewProps) {
   // 最新の点（現在地）。まだ点が無ければ東京駅あたりを初期表示。
   const latest = points[points.length - 1]
   const center: [number, number] = latest
@@ -93,6 +105,25 @@ export default function MapView({ points, follow }: MapViewProps) {
           radius={8}
           pathOptions={{ color: '#ffffff', fillColor: '#1565c0', fillOpacity: 1, weight: 3 }}
         />
+      )}
+
+      {/* 「現在地」ボタンで取得した位置（薄い円は GPS の誤差の範囲） */}
+      {location && (
+        <>
+          {location.accuracy != null && (
+            <Circle
+              center={[location.lat, location.lng]}
+              radius={location.accuracy}
+              pathOptions={{ color: '#1565c0', weight: 1, fillOpacity: 0.12 }}
+            />
+          )}
+          <CircleMarker
+            center={[location.lat, location.lng]}
+            radius={8}
+            pathOptions={{ color: '#ffffff', fillColor: '#1565c0', fillOpacity: 1, weight: 3 }}
+          />
+          <ShowLocation location={location} />
+        </>
       )}
 
       {/* 現在地への追従を担当する補助部品 */}
